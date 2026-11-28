@@ -1,12 +1,14 @@
-import { Controller, Get, Param, Query, Res, UseGuards } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { difference, issueStates } from "@pulse/shared";
-import type { Response } from "express";
 import { z } from "zod";
 
-import { Actor, allow, Current, Db, parse, SessionGuard, uuid } from "./core";
-import { issueScope } from "./issues";
-import { surveyScope } from "./surveys";
+import { Actor, allow } from "../auth/access";
+import { parse } from "../common/validation";
+import { Db } from "../database/db";
+import { issueScope } from "../issues/issue-scope";
+import { surveyScope } from "../surveys/survey-scope";
+
 const filters = z.object({
   groupId: z.string().uuid().optional(),
   courseId: z.string().uuid().optional(),
@@ -16,11 +18,10 @@ const filters = z.object({
   to: z.string().date().optional(),
   status: z.enum(issueStates).optional(),
 });
-@Controller()
-@UseGuards(SessionGuard)
-export class Reports {
-  constructor(private db: Db) {}
-  @Get("reports") async report(@Current() a: Actor, @Query() raw: unknown) {
+@Injectable()
+export class ReportsService {
+  constructor(private readonly db: Db) {}
+  async report(a: Actor, raw: unknown) {
     allow(a, "LECTURER", "EDU_LEAD", "ADMIN_LEAD", "DIRECTOR", "SYSTEM_ADMIN");
     const q = parse(filters, raw);
     const where: Prisma.SurveyWhereInput = {
@@ -273,53 +274,5 @@ export class Reports {
         responses: s._count.responses,
       })),
     };
-  }
-  @Get("surveys/:id/analytics") detail(
-    @Current() a: Actor,
-    @Param("id") id: string,
-  ) {
-    return this.report(a, { surveyId: uuid(id) });
-  }
-  @Get("reports/csv") async csv(
-    @Current() a: Actor,
-    @Query() raw: unknown,
-    @Res() res: Response,
-  ) {
-    const d = await this.report(a, raw);
-    const cell = (v: string | number | null) =>
-      '"' +
-      String(v ?? "")
-        .replace(/^(\s*[=+@-])/, "'$1")
-        .replaceAll('"', '""') +
-      '"';
-    const rows = [
-      ["Metric", "Value"],
-      ...Object.entries(d)
-        .filter(([, v]) => typeof v === "number" || v === null)
-        .map(([k, v]) => [k, v as number | null]),
-      [],
-      ["Survey", "Score", "Group", "Lecturer", "Responses", "Invited"],
-      ...d.timeline.map((s) => [
-        s.title,
-        s.score,
-        s.groups,
-        s.lecturer,
-        s.responses,
-        s.invited,
-      ]),
-      [],
-      ["Criterion", "Previous", "Current", "Difference", "Percent"],
-      ...d.trends.map((t) => [
-        t.criterion,
-        t.previousScore,
-        t.score,
-        t.absolute,
-        t.percent,
-      ]),
-    ];
-    res
-      .attachment("pulse-report.csv")
-      .type("text/csv")
-      .send("\ufeff" + rows.map((row) => row.map(cell).join(",")).join("\r\n"));
   }
 }

@@ -1,7 +1,6 @@
 "use client";
 import { issueStates } from "@pulse/shared";
 import {
-  ArrowUpRight,
   ClipboardList,
   Inbox,
   MessageCircle,
@@ -10,7 +9,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -35,7 +34,22 @@ import {
   when,
 } from "./ui";
 import s from "./workspace.module.scss";
-export function Dashboard({ view, user }: { view: string; user: User }) {
+function ReportSection({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className={`${s.card} ${s.reportSection}`}>
+      <summary>{title}</summary>
+      <div className={s.reportSectionContent}>{children}</div>
+    </details>
+  );
+}
+
+export function Dashboard({ user }: { user: User }) {
   const init = useSearchParams().get("survey") ?? "";
   const [filters, set] = useState<Record<string, string>>({ surveyId: init });
   const staff = user.role !== "LECTURER";
@@ -49,6 +63,28 @@ export function Dashboard({ view, user }: { view: string; user: User }) {
   const q = useApi<Report>("reports?" + qs);
   const a = useAction();
   const d = q.data;
+  const sections = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let openedForPrint: HTMLDetailsElement[] = [];
+    function expandForPrint() {
+      const collapsed = sections.current?.querySelectorAll<HTMLDetailsElement>(
+        "details:not([open])",
+      );
+      openedForPrint = Array.from(collapsed ?? []);
+      for (const section of openedForPrint) section.open = true;
+    }
+    function restoreAfterPrint() {
+      for (const section of openedForPrint) section.open = false;
+      openedForPrint = [];
+    }
+    window.addEventListener("beforeprint", expandForPrint);
+    window.addEventListener("afterprint", restoreAfterPrint);
+    return () => {
+      window.removeEventListener("beforeprint", expandForPrint);
+      window.removeEventListener("afterprint", restoreAfterPrint);
+    };
+  }, []);
   const metrics = d
     ? [
         {
@@ -87,41 +123,32 @@ export function Dashboard({ view, user }: { view: string; user: User }) {
     <>
       <div className={s.heading}>
         <div>
-          <h1>{view === "overview" ? "Overview" : nice(view)}</h1>
-          <p>
-            {view === "overview"
-              ? "Student feedback and improvement work across the academy."
-              : view === "trends"
-                ? "Compare matching rating criteria across consecutive surveys."
-                : "Explore survey results and export the selected period."}
-          </p>
+          <h1>Overview</h1>
+          <p>Student feedback and improvement work across the academy.</p>
         </div>
-        {view === "reports" ? (
-          <div className={s.actions}>
-            <button
-              onClick={() =>
-                a.run(async () => {
-                  const text = await call<string>("reports/csv?" + qs);
-                  const url = URL.createObjectURL(
-                    new Blob([text], { type: "text/csv" }),
-                  );
-                  const anchor = document.createElement("a");
-                  anchor.href = url;
-                  anchor.download = "pulse-report.csv";
-                  anchor.click();
-                  setTimeout(() => URL.revokeObjectURL(url), 2000);
-                })
-              }
-            >
-              Download CSV
-            </button>
-            <button onClick={() => window.print()}>Print / PDF</button>
-          </div>
-        ) : (
-          <Link className={s.actionLink} href="/reports">
-            View report <ArrowUpRight size={16} aria-hidden="true" />
-          </Link>
-        )}
+        <div className={s.actions}>
+          <button
+            disabled={!d || a.busy}
+            onClick={() =>
+              a.run(async () => {
+                const text = await call<string>("reports/csv?" + qs);
+                const url = URL.createObjectURL(
+                  new Blob([text], { type: "text/csv" }),
+                );
+                const anchor = document.createElement("a");
+                anchor.href = url;
+                anchor.download = "pulse-report.csv";
+                anchor.click();
+                setTimeout(() => URL.revokeObjectURL(url), 2000);
+              })
+            }
+          >
+            Download CSV
+          </button>
+          <button disabled={!d} onClick={() => window.print()}>
+            Print / PDF
+          </button>
+        </div>
       </div>
       <details className={s.reportFilters}>
         <summary>
@@ -297,69 +324,41 @@ export function Dashboard({ view, user }: { view: string; user: User }) {
               )}
             </Card>
           </div>
-          <Card title="Rating changes">
-            {d.trends.length ? (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Survey</th>
-                    <th>Criterion</th>
-                    <th>Previous</th>
-                    <th>Current</th>
-                    <th>Change</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {d.trends.map((t) => (
-                    <tr key={t.surveyId + t.criterion}>
-                      <td>{t.survey}</td>
-                      <td>{nice(t.criterion)}</td>
-                      <td>{t.previousScore.toFixed(2)}</td>
-                      <td>{t.score.toFixed(2)}</td>
-                      <td>
-                        {t.absolute.toFixed(2)} ({t.percent.toFixed(1)}%)
-                        {t.alert && <Badge value="Attention" />}
-                      </td>
+          <div ref={sections}>
+            <ReportSection title="Rating changes">
+              {d.trends.length ? (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Survey</th>
+                      <th>Criterion</th>
+                      <th>Previous</th>
+                      <th>Current</th>
+                      <th>Change</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <Empty>
-                No matching historical criteria with sufficient responses.
-              </Empty>
-            )}
-          </Card>
-          <div className={s.grid}>
-            <Card title="Survey participation">
-              {d.participation.map((v) => (
-                <div className={s.row} key={v.id}>
-                  <Link href={"/surveys/" + v.id}>{v.title}</Link>
-                  <p>
-                    {v.responses} of {v.invited} invitations
-                  </p>
-                </div>
-              ))}
-              {!d.participation.length && (
-                <Empty>No surveys in this selection.</Empty>
+                  </thead>
+                  <tbody>
+                    {d.trends.map((t) => (
+                      <tr key={t.surveyId + t.criterion}>
+                        <td>{t.survey}</td>
+                        <td>{nice(t.criterion)}</td>
+                        <td>{t.previousScore.toFixed(2)}</td>
+                        <td>{t.score.toFixed(2)}</td>
+                        <td>
+                          {t.absolute.toFixed(2)} ({t.percent.toFixed(1)}%)
+                          {t.alert && <Badge value="Attention" />}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <Empty>
+                  No matching historical criteria with sufficient responses.
+                </Empty>
               )}
-            </Card>
-            <Card title="Theme frequency">
-              {d.themes.map((t, i) => (
-                <div className={s.row} key={i}>
-                  <strong>{t.title}</strong>
-                  <p>
-                    {t.mentions} mentions · {t.source}
-                  </p>
-                </div>
-              ))}
-              {!d.themes.length && (
-                <Empty>Publish a reviewed analysis to see themes.</Empty>
-              )}
-            </Card>
-          </div>
-          {view !== "overview" && (
-            <Card title="Group and lecturer comparisons">
+            </ReportSection>
+            <ReportSection title="Group and lecturer comparisons">
               {d.comparisons.length ? (
                 <table>
                   <thead>
@@ -393,8 +392,36 @@ export function Dashboard({ view, user }: { view: string; user: User }) {
                   matching rating criteria.
                 </Empty>
               )}
-            </Card>
-          )}
+            </ReportSection>
+            <div className={s.grid}>
+              <ReportSection title="Survey participation">
+                {d.participation.map((v) => (
+                  <div className={s.row} key={v.id}>
+                    <Link href={"/surveys/" + v.id}>{v.title}</Link>
+                    <p>
+                      {v.responses} of {v.invited} invitations
+                    </p>
+                  </div>
+                ))}
+                {!d.participation.length && (
+                  <Empty>No surveys in this selection.</Empty>
+                )}
+              </ReportSection>
+              <ReportSection title="Theme frequency">
+                {d.themes.map((t, i) => (
+                  <div className={s.row} key={i}>
+                    <strong>{t.title}</strong>
+                    <p>
+                      {t.mentions} mentions · {t.source}
+                    </p>
+                  </div>
+                ))}
+                {!d.themes.length && (
+                  <Empty>Publish a reviewed analysis to see themes.</Empty>
+                )}
+              </ReportSection>
+            </div>
+          </div>
         </>
       )}
       <p role="alert">{a.error}</p>

@@ -1,17 +1,9 @@
 import {
   BadRequestException,
-  Body,
   ConflictException,
-  Controller,
-  Get,
+  Injectable,
   NotFoundException,
-  Param,
-  Post,
-  Put,
-  Query,
-  UseGuards,
 } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
 import {
   submissionSchema,
   SurveyInput,
@@ -19,23 +11,11 @@ import {
   validateAnswers,
 } from "@pulse/shared";
 
-import {
-  Actor,
-  allow,
-  Current,
-  Db,
-  paging,
-  parse,
-  SessionGuard,
-  uuid,
-} from "./core";
-export function surveyScope(a: Actor): Prisma.SurveyWhereInput {
-  if (a.role === "STUDENT")
-    return { invitations: { some: { studentId: a.id } } };
-  if (a.role === "LECTURER")
-    return { lecturer: { userId: a.id }, status: { not: "DRAFT" } };
-  return {};
-}
+import { Actor, allow } from "../auth/access";
+import { paging, parse, uuid } from "../common/validation";
+import { Db } from "../database/db";
+import { surveyScope } from "./survey-scope";
+
 const questions = {
   orderBy: { position: "asc" },
   include: { options: { orderBy: { position: "asc" } } },
@@ -56,11 +36,10 @@ function config(b: SurveyInput) {
     },
   };
 }
-@Controller("surveys")
-@UseGuards(SessionGuard)
-export class Surveys {
-  constructor(private db: Db) {}
-  @Get() list(@Current() a: Actor, @Query() q: unknown) {
+@Injectable()
+export class SurveysService {
+  constructor(private readonly db: Db) {}
+  list(a: Actor, q: unknown) {
     const p = paging(q);
     return this.db.survey.findMany({
       where: {
@@ -88,7 +67,7 @@ export class Surveys {
       orderBy: [{ startAt: p.sort }, { id: "asc" }],
     });
   }
-  @Get(":id") async detail(@Current() a: Actor, @Param("id") id: string) {
+  async detail(a: Actor, id: string) {
     const s = await this.db.survey.findFirst({
       where: { id: uuid(id), ...surveyScope(a) },
       include: {
@@ -108,11 +87,7 @@ export class Surveys {
     if (!s) throw new NotFoundException();
     return s;
   }
-  @Get(":id/invitations") async invitations(
-    @Current() a: Actor,
-    @Param("id") id: string,
-    @Query() query: unknown,
-  ) {
+  async invitations(a: Actor, id: string, query: unknown) {
     allow(a, "EDU_LEAD", "SYSTEM_ADMIN");
     const p = paging(query);
     await this.db.survey.findFirstOrThrow({
@@ -140,7 +115,7 @@ export class Surveys {
       take: p.take,
     });
   }
-  @Post() async create(@Current() a: Actor, @Body() raw: unknown) {
+  async create(a: Actor, raw: unknown) {
     allow(a, "SYSTEM_ADMIN", "EDU_LEAD");
     const b = parse(surveySchema, raw);
     return this.db.survey.create({
@@ -148,11 +123,7 @@ export class Surveys {
       select: { id: true },
     });
   }
-  @Put(":id") async edit(
-    @Current() a: Actor,
-    @Param("id") id: string,
-    @Body() raw: unknown,
-  ) {
+  async edit(a: Actor, id: string, raw: unknown) {
     allow(a, "SYSTEM_ADMIN", "EDU_LEAD");
     uuid(id);
     const b = parse(surveySchema, raw);
@@ -175,10 +146,7 @@ export class Surveys {
       });
     });
   }
-  @Post(":id/publish") async publish(
-    @Current() a: Actor,
-    @Param("id") id: string,
-  ) {
+  async publish(a: Actor, id: string) {
     allow(a, "SYSTEM_ADMIN", "EDU_LEAD");
     const result = await this.db.survey.updateMany({
       where: { id: uuid(id), status: "DRAFT", endAt: { gt: new Date() } },
@@ -188,10 +156,7 @@ export class Surveys {
       throw new ConflictException("Publish an unexpired draft");
     return { status: "SCHEDULED" };
   }
-  @Post(":id/archive") async archive(
-    @Current() a: Actor,
-    @Param("id") id: string,
-  ) {
+  async archive(a: Actor, id: string) {
     allow(a, "SYSTEM_ADMIN", "EDU_LEAD");
     if (
       !(
@@ -204,11 +169,7 @@ export class Surveys {
       throw new ConflictException("Archive a closed survey or draft");
     return { status: "ARCHIVED" };
   }
-  @Post(":id/responses") async submit(
-    @Current() a: Actor,
-    @Param("id") id: string,
-    @Body() raw: unknown,
-  ) {
+  async submit(a: Actor, id: string, raw: unknown) {
     allow(a, "STUDENT");
     uuid(id);
     const { answers } = parse(submissionSchema, raw);

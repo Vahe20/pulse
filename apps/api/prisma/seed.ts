@@ -1,7 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { roleNames } from "@pulse/shared";
 
-import { hashPassword } from "../src/core";
+import { hashPassword } from "../src/auth/password";
 import { seedFeedback } from "./demo";
 const db = new PrismaClient();
 async function seed() {

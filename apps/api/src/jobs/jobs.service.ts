@@ -7,8 +7,8 @@ import {
 import { Queue, Worker } from "bullmq";
 import nodemailer from "nodemailer";
 
-import { AnalysisRunner } from "./ai";
-import { Db } from "./core";
+import { AnalysisRunner } from "../analysis/analysis.runner";
+import { Db } from "../database/db";
 @Injectable()
 export class Jobs implements OnModuleInit, OnModuleDestroy {
   private connection = {
@@ -34,8 +34,8 @@ export class Jobs implements OnModuleInit, OnModuleDestroy {
       : {}),
   });
   constructor(
-    private db: Db,
-    private ai: AnalysisRunner,
+    private readonly db: Db,
+    private readonly ai: AnalysisRunner,
   ) {}
   async onModuleInit() {
     this.worker = new Worker(

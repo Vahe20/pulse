@@ -1,44 +1,17 @@
 import {
   BadRequestException,
-  Body,
   ConflictException,
-  Controller,
-  Get,
-  Param,
-  Post,
-  Put,
-  Query,
-  UseGuards,
+  Injectable,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { issueSchema, issueStates, priorities } from "@pulse/shared";
 import { z } from "zod";
 
-import {
-  Actor,
-  allow,
-  Current,
-  Db,
-  paging,
-  parse,
-  SessionGuard,
-  uuid,
-} from "./core";
-export function issueScope(a: Actor): Prisma.IssueWhereInput {
-  allow(a, "EDU_LEAD", "ADMIN_LEAD", "DIRECTOR", "SYSTEM_ADMIN", "LECTURER");
-  if (a.role === "LECTURER")
-    return { assigneeId: a.id, survey: { lecturer: { userId: a.id } } };
-  if (a.role === "ADMIN_LEAD")
-    return {
-      OR: [
-        { category: { in: ["Administration", "Technology"] } },
-        { assigneeId: a.id },
-      ],
-    };
-  if (a.role === "EDU_LEAD")
-    return { OR: [{ category: "Education" }, { assigneeId: a.id }] };
-  return {};
-}
+import { Actor, allow } from "../auth/access";
+import { paging, parse, uuid } from "../common/validation";
+import { Db } from "../database/db";
+import { issueScope } from "./issue-scope";
+
 async function ensureOwner(
   tx: Prisma.TransactionClient,
   id: string,
@@ -64,11 +37,10 @@ const include = {
   survey: { select: { id: true, title: true } },
   theme: { select: { id: true, title: true } },
 } as const;
-@Controller("issues")
-@UseGuards(SessionGuard)
-export class Issues {
-  constructor(private db: Db) {}
-  @Get() list(@Current() a: Actor, @Query() raw: unknown) {
+@Injectable()
+export class IssuesService {
+  constructor(private readonly db: Db) {}
+  list(a: Actor, raw: unknown) {
     const p = paging(raw);
     const b = parse(
       z.object({
@@ -97,7 +69,7 @@ export class Issues {
       orderBy: [{ dueAt: p.sort }, { id: "asc" }],
     });
   }
-  @Get(":id") detail(@Current() a: Actor, @Param("id") id: string) {
+  detail(a: Actor, id: string) {
     return this.db.issue.findFirstOrThrow({
       where: { id: uuid(id), ...issueScope(a) },
       include: {
@@ -117,10 +89,7 @@ export class Issues {
       },
     });
   }
-  @Get(":id/followup") async followup(
-    @Current() a: Actor,
-    @Param("id") id: string,
-  ) {
+  async followup(a: Actor, id: string) {
     const issue = await this.db.issue.findFirstOrThrow({
       where: { id: uuid(id), ...issueScope(a) },
       select: { surveyId: true, resolvedAt: true },
@@ -180,7 +149,7 @@ export class Issues {
     }
     return [];
   }
-  @Post() async create(@Current() a: Actor, @Body() raw: unknown) {
+  async create(a: Actor, raw: unknown) {
     allow(a, "EDU_LEAD", "ADMIN_LEAD", "SYSTEM_ADMIN", "DIRECTOR");
     const b = parse(issueSchema, raw);
     if (
@@ -216,11 +185,7 @@ export class Issues {
       });
     });
   }
-  @Put(":id") async change(
-    @Current() a: Actor,
-    @Param("id") id: string,
-    @Body() raw: unknown,
-  ) {
+  async change(a: Actor, id: string, raw: unknown) {
     const b = parse(
       z
         .object({

@@ -715,7 +715,7 @@ function Detail({
                   </li>
                 ))}
               </ol>
-              <Link href={"/reports?survey=" + id}>Survey report</Link>
+              <Link href={"/overview?survey=" + id}>Survey report</Link>
             </Card>
           )}
           {view === "surveys" &&

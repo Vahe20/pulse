@@ -1,35 +1,23 @@
-import {
-  BadRequestException,
-  Body,
-  Controller,
-  Get,
-  Param,
-  Post,
-  Put,
-  Query,
-  UseGuards,
-} from "@nestjs/common";
+import { BadRequestException, Injectable } from "@nestjs/common";
 import { roleNames } from "@pulse/shared";
 import { z } from "zod";
 
-import {
-  Actor,
-  allow,
-  Current,
-  Db,
-  hashPassword,
-  httpUser,
-  paging,
-  parse,
-  SessionGuard,
-  uuid,
-} from "./core";
+import { Actor, allow } from "../auth/access";
+import { hashPassword } from "../auth/password";
+import { paging, parse, uuid } from "../common/validation";
+import { Db } from "../database/db";
+const httpUser = {
+  id: true,
+  name: true,
+  email: true,
+  role: { select: { name: true } },
+} as const;
+
 const name = z.string().trim().min(1).max(120);
-@Controller()
-@UseGuards(SessionGuard)
-export class Directory {
-  constructor(private db: Db) {}
-  @Get("users") users(@Current() a: Actor, @Query() q: unknown) {
+@Injectable()
+export class DirectoryService {
+  constructor(private readonly db: Db) {}
+  users(a: Actor, q: unknown) {
     allow(a, "SYSTEM_ADMIN", "EDU_LEAD", "ADMIN_LEAD", "DIRECTOR");
     const p = paging(q);
     return this.db.user.findMany({
@@ -48,7 +36,7 @@ export class Directory {
       orderBy: [{ name: p.sort }, { id: "asc" }],
     });
   }
-  @Post("users") async user(@Current() a: Actor, @Body() raw: unknown) {
+  async user(a: Actor, raw: unknown) {
     allow(a, "SYSTEM_ADMIN");
     const b = parse(
       z
@@ -79,12 +67,7 @@ export class Directory {
       select: httpUser,
     });
   }
-  @Put("users/:id")
-  async updateUser(
-    @Current() actor: Actor,
-    @Param("id") id: string,
-    @Body() raw: unknown,
-  ) {
+  async updateUser(actor: Actor, id: string, raw: unknown) {
     allow(actor, "SYSTEM_ADMIN");
     uuid(id);
     const changes = parse(
@@ -172,29 +155,21 @@ export class Directory {
       return user;
     });
   }
-  @Put("courses/:id") renameCourse(
-    @Current() a: Actor,
-    @Param("id") id: string,
-    @Body() raw: unknown,
-  ) {
+  renameCourse(a: Actor, id: string, raw: unknown) {
     allow(a, "SYSTEM_ADMIN");
     return this.db.course.update({
       where: { id: uuid(id) },
       data: parse(z.object({ name }), raw),
     });
   }
-  @Put("groups/:id") renameGroup(
-    @Current() a: Actor,
-    @Param("id") id: string,
-    @Body() raw: unknown,
-  ) {
+  renameGroup(a: Actor, id: string, raw: unknown) {
     allow(a, "SYSTEM_ADMIN");
     return this.db.studentGroup.update({
       where: { id: uuid(id) },
       data: parse(z.object({ name }), raw),
     });
   }
-  @Get("courses") courses(@Current() a: Actor, @Query() q: unknown) {
+  courses(a: Actor, q: unknown) {
     allow(a, "SYSTEM_ADMIN", "EDU_LEAD", "ADMIN_LEAD", "DIRECTOR");
     const p = paging(q);
     return this.db.course.findMany({
@@ -204,11 +179,11 @@ export class Directory {
       orderBy: { name: p.sort },
     });
   }
-  @Post("courses") course(@Current() a: Actor, @Body() raw: unknown) {
+  course(a: Actor, raw: unknown) {
     allow(a, "SYSTEM_ADMIN");
     return this.db.course.create({ data: parse(z.object({ name }), raw) });
   }
-  @Get("groups") groups(@Current() a: Actor, @Query() q: unknown) {
+  groups(a: Actor, q: unknown) {
     allow(a, "SYSTEM_ADMIN", "EDU_LEAD", "ADMIN_LEAD", "DIRECTOR");
     const p = paging(q);
     return this.db.studentGroup.findMany({
@@ -219,13 +194,13 @@ export class Directory {
       orderBy: { name: p.sort },
     });
   }
-  @Post("groups") group(@Current() a: Actor, @Body() raw: unknown) {
+  group(a: Actor, raw: unknown) {
     allow(a, "SYSTEM_ADMIN");
     return this.db.studentGroup.create({
       data: parse(z.object({ name, courseId: z.string().uuid() }), raw),
     });
   }
-  @Get("lecturers") lecturers(@Current() a: Actor, @Query() q: unknown) {
+  lecturers(a: Actor, q: unknown) {
     allow(a, "SYSTEM_ADMIN", "EDU_LEAD", "ADMIN_LEAD", "DIRECTOR");
     const p = paging(q);
     return this.db.lecturer.findMany({
@@ -236,7 +211,7 @@ export class Directory {
       orderBy: { user: { name: p.sort } },
     });
   }
-  @Get("settings") async settings(@Current() a: Actor) {
+  async settings(a: Actor) {
     allow(a, "SYSTEM_ADMIN");
     return {
       threshold:
@@ -244,7 +219,7 @@ export class Directory {
         0.4,
     };
   }
-  @Put("settings") settingsUpdate(@Current() a: Actor, @Body() raw: unknown) {
+  settingsUpdate(a: Actor, raw: unknown) {
     allow(a, "SYSTEM_ADMIN");
     const { threshold: value } = parse(
       z.object({ threshold: z.number().positive().max(4) }),
@@ -256,10 +231,7 @@ export class Directory {
       update: { value },
     });
   }
-  @Get("notifications") notifications(
-    @Current() a: Actor,
-    @Query() q: unknown,
-  ) {
+  notifications(a: Actor, q: unknown) {
     const p = paging(q);
     return this.db.notification.findMany({
       where: { invitation: { studentId: a.id } },
@@ -277,11 +249,7 @@ export class Directory {
       orderBy: { createdAt: p.sort },
     });
   }
-  @Post("groups/:id/members") async member(
-    @Current() a: Actor,
-    @Param("id") id: string,
-    @Body() b: unknown,
-  ) {
+  async member(a: Actor, id: string, b: unknown) {
     allow(a, "SYSTEM_ADMIN");
     const { studentId } = parse(z.object({ studentId: z.string().uuid() }), b);
     await this.db.user.findFirstOrThrow({

@@ -8,6 +8,25 @@ import {
   roleNames,
 } from "@pulse/shared";
 
+// Preserve published operation IDs when controller classes are renamed.
+const operationIdPrefixes: Readonly<Record<string, string>> = {
+  AnalysisController: "Analyses",
+  DirectoryController: "Directory",
+  HealthController: "Health",
+  IssuesController: "Issues",
+  ReportsController: "Reports",
+  SurveysController: "Surveys",
+};
+
+export function operationIdFactory(
+  controller: string,
+  method: string,
+  version?: string,
+) {
+  const prefix = operationIdPrefixes[controller] ?? controller;
+  return [prefix, method, version].filter(Boolean).join("_");
+}
+
 const text: SchemaObject = { type: "string" };
 const id: SchemaObject = { type: "string", format: "uuid" };
 const date: SchemaObject = { type: "string", format: "date-time" };

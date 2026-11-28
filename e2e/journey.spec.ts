@@ -237,18 +237,34 @@ test("academy survey to confirmed improvement task", async ({
   await signout();
   await uiLogin("director@pulse.test");
   await page.goto("/reports?survey=" + id);
-  await expect(page.getByText("75.0%", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL("/overview?survey=" + id);
   await expect(
-    page.getByText("More exam practice", { exact: true }),
-  ).toBeVisible();
+    page
+      .getByRole("navigation")
+      .getByRole("link", { name: /^(Trends|Reports)$/ }),
+  ).toHaveCount(0);
+  await expect(page.getByText("75.0%", { exact: true })).toBeVisible();
+  const theme = page.getByText("More exam practice", { exact: true });
+  await expect(theme).toBeHidden();
+  const themeSection = page.getByText("Theme frequency", { exact: true });
+  await themeSection.click();
+  await expect(theme).toBeVisible();
+  await themeSection.click();
+  await expect(theme).toBeHidden();
   const report = await (
     await request.get(base + "/reports?surveyId=" + id, { headers: admin })
   ).json();
   expect(report.responses).toBe(3);
   expect(report.openIssues).toBe(1);
+  const csvResponse = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/v1/reports/csv",
+  );
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download CSV" }).click();
   expect((await downloadPromise).suggestedFilename()).toBe("pulse-report.csv");
+  const csv = await csvResponse;
+  expect(csv.ok()).toBeTruthy();
+  expect(new URL(csv.url()).searchParams.get("surveyId")).toBe(id);
   const pdf = await page.pdf({ format: "A4" });
   expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
   const taskUrl = base + new URL(issueUrl).pathname;

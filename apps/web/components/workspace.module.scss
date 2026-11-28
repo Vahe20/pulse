@@ -253,6 +253,14 @@
   padding: 16px;
   margin-top: 10px;
 }
+.reportSection > summary {
+  cursor: pointer;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+.reportSectionContent {
+  margin-top: 12px;
+}
 .metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -622,6 +630,16 @@
   .metric {
     break-inside: avoid;
     box-shadow: none;
+  }
+  .reportSection {
+    break-inside: auto;
+  }
+  .reportSection > summary {
+    list-style: none;
+    break-after: avoid;
+  }
+  .reportSection > summary::-webkit-details-marker {
+    display: none;
   }
   .print {
     display: block;

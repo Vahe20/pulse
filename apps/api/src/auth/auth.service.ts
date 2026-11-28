@@ -1,55 +1,32 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import {
-  Body,
-  Controller,
-  ForbiddenException,
-  HttpCode,
   HttpException,
-  Post,
-  Req,
-  Res,
+  Injectable,
   UnauthorizedException,
 } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { loginSchema } from "@pulse/shared";
-import type { Request, Response } from "express";
 
-import { Db, hashPassword, parse, verify } from "./core";
+import { parse } from "../common/validation";
+import { Db } from "../database/db";
+import { hashPassword, verify } from "./password";
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
-const cookie = (req: Request) =>
-  req.headers.cookie?.match(
-    /(?:^|;\s*)pulse_refresh=([a-f0-9]{96})(?:;|$)/,
-  )?.[1] ?? "";
-const opts = () => ({
-  httpOnly: true,
-  secure: process.env.SECURE_COOKIES === "true",
-  sameSite: "strict" as const,
-  path: "/api/v1/auth",
-});
-@Controller("auth")
-export class AuthController {
+@Injectable()
+export class AuthService {
   private attempts = new Map<string, { count: number; until: number }>();
   private dummy = hashPassword(randomBytes(32).toString("hex"));
   constructor(
-    private db: Db,
-    private jwt: JwtService,
+    private readonly db: Db,
+    private readonly jwt: JwtService,
   ) {}
-  private csrf(req: Request) {
-    if (
-      req.header("x-pulse-client") !== "web" ||
-      (req.headers.origin && req.headers.origin !== process.env.WEB_ORIGIN)
-    )
-      throw new ForbiddenException();
-  }
   private async result(
     user: { id: string; name: string; role: { name: string } },
     sid: string,
     refresh: string,
-    res: Response,
   ) {
-    res.cookie("pulse_refresh", refresh, { ...opts(), maxAge: 7 * 86400000 });
     return {
+      refreshToken: refresh,
       accessToken: await this.jwt.signAsync(
         { sub: user.id, sid },
         { expiresIn: "10m", issuer: "pulse-api", audience: "pulse-web" },
@@ -57,14 +34,8 @@ export class AuthController {
       user: { id: user.id, name: user.name, role: user.role.name },
     };
   }
-  @Post("login") @HttpCode(200) async login(
-    @Body() raw: unknown,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    this.csrf(req);
+  async login(raw: unknown, ip: string) {
     const b = parse(loginSchema, raw);
-    const ip = req.ip ?? "local";
     const t = Date.now();
     for (const [k, v] of this.attempts)
       if (v.until < t) this.attempts.delete(k);
@@ -89,14 +60,10 @@ export class AuthController {
         expiresAt: new Date(t + 7 * 86400000),
       },
     });
-    return this.result(user, session.id, token, res);
+    return this.result(user, session.id, token);
   }
-  @Post("refresh") @HttpCode(200) async refresh(
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    this.csrf(req);
-    const old = digest(cookie(req));
+  async refresh(refreshToken: string) {
+    const old = digest(refreshToken);
     const token = randomBytes(48).toString("hex");
     const session = await this.db.$transaction(async (tx) => {
       if (
@@ -117,18 +84,12 @@ export class AuthController {
         include: { user: { include: { role: true } } },
       });
     });
-    return this.result(session.user, session.id, token, res);
+    return this.result(session.user, session.id, token);
   }
-  @Post("logout") @HttpCode(200) async logout(
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    this.csrf(req);
+  async logout(refreshToken: string) {
     await this.db.refreshSession.updateMany({
-      where: { digest: digest(cookie(req)) },
+      where: { digest: digest(refreshToken) },
       data: { revoked: true },
     });
-    res.clearCookie("pulse_refresh", opts());
-    return { ok: true };
   }
 }

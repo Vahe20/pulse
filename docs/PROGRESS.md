@@ -80,3 +80,34 @@ The Next.js app provides a scalable pulse mark matching the sidebar logo.
 ### Verification
 
 The local production build started successfully. Edge loaded the login page, found its generated icon link, and fetched a 200 image/svg+xml response containing the expected logo stroke.
+
+## PostgreSQL application architecture
+
+NestJS feature modules own their controllers and services. The database and authentication modules provide shared dependencies through Nest DI. Controllers handle HTTP inputs and responses while services own database access and business rules. Survey and issue access scopes are shared with reporting, and the analysis worker uses the analysis module. The API retains its routes and OpenAPI operation IDs.
+
+The React workspace composes the login form and navigation and uses focused hooks for session cache handling and theme persistence. Existing routes, page layouts, and styles are preserved.
+
+### Verification
+
+| Command or check | Observed result |
+| --- | --- |
+| `pnpm build --env-mode=loose` | All three workspace builds passed. Next.js reported that its ESLint plugin was absent from the existing configuration. |
+| `pnpm typecheck --env-mode=loose` | All four Turbo tasks passed, including the shared build dependency. |
+| `pnpm lint` and `git diff --check` | Both exited 0. |
+| `pnpm test` | Nine tests passed with local HTTP sockets enabled. The new Nest HTTP regression checks session enforcement across five feature modules, lecturer survey scoping, and denial of invitation roster access. |
+| Service method comparison | All 31 moved domain method bodies matched the original TypeScript tokens, including the survey submission transaction and report aggregation. |
+| Full-stack acceptance | The Docker CLI was unavailable. Compose and browser acceptance were not run. |
+
+## Unified Overview
+
+Overview combines summary metrics, charts, and collapsible sections for rating changes, group and lecturer comparisons, participation, and themes. The CSV export uses the active report filters. Printing expands the report sections and restores their previous state afterward. The old Trends and Reports URLs redirect to Overview with their query string, and survey report links now point directly to Overview.
+
+### Verification
+
+- `pnpm build --env-mode=loose`, `pnpm typecheck --env-mode=loose`, `pnpm lint`, and `git diff --check` exited 0.
+- Chromium passed a 390px browser check against the production Next.js build with synthetic API responses. Both legacy redirects preserved the survey parameter, the menu omitted Trends and Reports, CSV included both active filters, and PDF generation expanded the details and restored their on-screen state. The viewport had no horizontal page overflow.
+- The full-stack journey was updated to cover the Overview redirect, collapsed details, and filtered CSV download. Docker CLI was unavailable for the Compose acceptance run.
+
+### Local preview verification
+
+Both PostgreSQL migrations and the demo seed completed in a temporary local database. Next.js and NestJS listened on loopback ports 3100 and 4100, and the health endpoint and Overview returned HTTP 200. An authenticated Chromium check against this stack confirmed that Overview rendered the comparison section and enabled CSV export. The Overview URL was opened in the system browser.
