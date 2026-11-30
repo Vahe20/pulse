@@ -65,6 +65,9 @@ test("role changes revoke sessions and restrict the new lecturer to their survey
   expect(
     (await request.get(api + "users", { headers: lecturer })).status(),
   ).toBe(403);
+  expect(
+    (await request.get(source + "/results", { headers: lecturer })).status(),
+  ).toBe(404);
   const issue = {
     title: "QA responsibility",
     category: "Technology",

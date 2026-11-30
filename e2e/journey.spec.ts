@@ -107,6 +107,16 @@ test("academy survey to confirmed improvement task", async ({
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
   const id = page.url().split("/").pop()!;
+  await page.getByRole("link", { name: "Open AI analysis" }).click();
+  await expect(
+    page.getByRole("button", { name: "Run analysis" }),
+  ).toBeDisabled();
+  await expect(
+    page.getByText(
+      "Collect 3 more responses to reach the minimum sample of 3.",
+    ),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Survey details", exact: true }).click();
   await page.getByRole("button", { name: "Publish survey" }).click();
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect
@@ -130,6 +140,13 @@ test("academy survey to confirmed improvement task", async ({
   await expect(
     page.getByRole("heading", { name: "Feedback submitted" }),
   ).toBeVisible();
+  const resultsUrl = base + "/surveys/" + id + "/results";
+  expect(
+    await (await request.get(resultsUrl, { headers: admin })).json(),
+  ).toEqual({
+    status: "BELOW_MINIMUM",
+    minimum: 3,
+  });
   for (const email of students.slice(1, 3)) {
     const headers = await sign(email);
     expect(
@@ -140,6 +157,10 @@ test("academy survey to confirmed improvement task", async ({
     expect((await request.get(base + "/reports", { headers })).status()).toBe(
       403,
     );
+    expect((await request.get(resultsUrl, { headers })).status()).toBe(403);
+    expect(
+      (await request.get(resultsUrl + "/participants", { headers })).status(),
+    ).toBe(403);
     const survey = await (
       await request.get(base + "/surveys/" + id, { headers })
     ).json();
@@ -178,7 +199,21 @@ test("academy survey to confirmed improvement task", async ({
   await expect(
     page.getByRole("cell", { name: "Awaiting response", exact: true }),
   ).toHaveCount(1);
-  await page.goto("/analysis/" + id);
+  await expect(
+    page.getByRole("progressbar", { name: "Survey response rate" }),
+  ).toHaveAttribute("value", "75");
+  await page.getByRole("link", { name: "Results", exact: true }).click();
+  await expect(page.getByText("3 answered", { exact: true })).toBeVisible();
+  await page.getByText("By participant", { exact: true }).click();
+  await page
+    .locator("#survey-results summary")
+    .getByText("Student " + students[0].split("@")[0], { exact: true })
+    .click();
+  await expect(
+    page.getByText("More hands-on practice", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("4 / 5", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Open AI analysis" }).click();
   const queued = page.waitForResponse(
     (r) =>
       r.url().endsWith("/surveys/" + id + "/analysis") &&
@@ -223,6 +258,32 @@ test("academy survey to confirmed improvement task", async ({
   const issueUrl = page.url();
   await signout();
   await uiLogin("lecturer@pulse.test");
+  const lecturerHeaders = await sign("lecturer@pulse.test");
+  expect(
+    (await request.get(resultsUrl, { headers: lecturerHeaders })).status(),
+  ).toBe(200);
+  expect(
+    (
+      await request.get(resultsUrl + "/participants", {
+        headers: lecturerHeaders,
+      })
+    ).status(),
+  ).toBe(403);
+  await page.goto("/surveys/" + id);
+  await expect(page.getByText("3 answered", { exact: true })).toBeVisible();
+  await expect(page.getByText("By participant", { exact: true })).toHaveCount(
+    0,
+  );
+  await page.goto("/analysis/" + id);
+  await expect(
+    page.getByRole("heading", { name: "More exam practice" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Create issue from theme" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Run analysis/ })).toHaveCount(
+    0,
+  );
   await page.goto(issueUrl);
   await page
     .getByRole("combobox", { name: "Status", exact: true })

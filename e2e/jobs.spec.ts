@@ -71,6 +71,20 @@ test("persistent scheduling, SMTP reminders, anonymous aggregation and closing a
             prompt: "Quality of learning materials",
             required: false,
           },
+          {
+            kind: "SINGLE",
+            category: "Practice",
+            prompt: "Preferred format",
+            required: true,
+            options: ["Workshop", "Lecture"],
+          },
+          {
+            kind: "MULTIPLE",
+            category: "Practice",
+            prompt: "Useful formats",
+            required: true,
+            options: ["Live demo", "Practice task", "Reading"],
+          },
         ],
       },
     });
@@ -110,7 +124,9 @@ test("persistent scheduling, SMTP reminders, anonymous aggregation and closing a
     const qs = await db.surveyQuestion.findMany({
       where: { surveyId: id },
       orderBy: { position: "asc" },
+      include: { options: { orderBy: { position: "asc" } } },
     });
+    const resultsUrl = base + "surveys/" + id + "/results";
     const submit = async (email: string) => {
       const headers = await sign(email, process.env.DEMO_PASSWORD!);
       const answers = {
@@ -118,6 +134,11 @@ test("persistent scheduling, SMTP reminders, anonymous aggregation and closing a
         [qs[1].id]: "More practice",
         [qs[2].id]: "More exercises",
         ...(email === "student@pulse.test" ? { [qs[3].id]: 1 } : {}),
+        [qs[4].id]: qs[4].options[email === "student3@pulse.test" ? 1 : 0].id,
+        [qs[5].id]: [
+          qs[5].options[0].id,
+          ...(email === "student@pulse.test" ? [qs[5].options[1].id] : []),
+        ],
       };
       return request.post(base + "surveys/" + id + "/responses", {
         headers,
@@ -161,6 +182,17 @@ test("persistent scheduling, SMTP reminders, anonymous aggregation and closing a
         ).json()
       ).score,
     ).toBeNull();
+    expect(
+      await (await request.get(resultsUrl, { headers: admin })).json(),
+    ).toEqual({
+      status: "WAITING_FOR_CLOSE",
+      minimum: 3,
+    });
+    expect(
+      (
+        await request.get(resultsUrl + "/participants", { headers: admin })
+      ).status(),
+    ).toBe(404);
     await db.survey.update({
       where: { id },
       data: { endAt: new Date(Date.now() - 1) },
@@ -173,6 +205,47 @@ test("persistent scheduling, SMTP reminders, anonymous aggregation and closing a
         { timeout: 30000 },
       )
       .toBe("REVIEW");
+    const results = await (
+      await request.get(resultsUrl, { headers: admin })
+    ).json();
+    expect(results).toEqual({
+      status: "READY",
+      minimum: 3,
+      questions: [
+        {
+          id: qs[0].id,
+          distribution: {
+            sample: 3,
+            bins: ["1", "2", "3", "4", "5"].map((label) => ({
+              label,
+              count: label === "4" ? 3 : 0,
+            })),
+          },
+        },
+        { id: qs[3].id, distribution: null },
+        {
+          id: qs[4].id,
+          distribution: {
+            sample: 3,
+            bins: [
+              { label: "Workshop", count: 2 },
+              { label: "Lecture", count: 1 },
+            ],
+          },
+        },
+        {
+          id: qs[5].id,
+          distribution: {
+            sample: 3,
+            bins: [
+              { label: "Live demo", count: 3 },
+              { label: "Practice task", count: 1 },
+              { label: "Reading", count: 0 },
+            ],
+          },
+        },
+      ],
+    });
     const r = await (
       await request.get(base + "reports?surveyId=" + id, { headers: admin })
     ).json();

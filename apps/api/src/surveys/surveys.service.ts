@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import {
   submissionSchema,
   SurveyInput,
@@ -108,6 +109,121 @@ export class SurveysService {
           select: { sequence: true, status: true },
           orderBy: { sequence: "desc" },
           take: 1,
+        },
+      },
+      orderBy: [{ student: { name: p.sort } }, { id: "asc" }],
+      skip: p.skip,
+      take: p.take,
+    });
+  }
+  async results(a: Actor, id: string) {
+    allow(a, "EDU_LEAD", "SYSTEM_ADMIN", "ADMIN_LEAD", "DIRECTOR", "LECTURER");
+    const survey = await this.db.survey.findFirstOrThrow({
+      where: { id: uuid(id), ...surveyScope(a) },
+      select: {
+        id: true,
+        anonymous: true,
+        status: true,
+        minimum: true,
+        _count: { select: { responses: true } },
+        questions: { ...questions, where: { kind: { not: "TEXT" } } },
+      },
+    });
+    const minimum = survey.minimum;
+    if (["DRAFT", "SCHEDULED"].includes(survey.status))
+      return { status: "NOT_STARTED", minimum } as const;
+    if (survey.anonymous && !["CLOSED", "ARCHIVED"].includes(survey.status))
+      return { status: "WAITING_FOR_CLOSE", minimum } as const;
+    if (survey._count.responses < minimum)
+      return { status: "BELOW_MINIMUM", minimum } as const;
+
+    const rows = await this.db.$queryRaw<
+      { questionId: string; value: string; votes: number; sample: number }[]
+    >(Prisma.sql`
+      WITH selections AS (
+        SELECT q.id AS "questionId", r.id AS "responseId", selected.value
+        FROM "SurveyResponse" r
+        JOIN "Answer" a ON a."responseId" = r.id
+        JOIN "SurveyQuestion" q ON q.id = a."questionId" AND q."surveyId" = r."surveyId"
+        CROSS JOIN LATERAL jsonb_array_elements_text(
+          CASE
+            WHEN q.kind = 'MULTIPLE' AND jsonb_typeof(a.value) = 'array' THEN a.value
+            WHEN q.kind IN ('RATING', 'SINGLE') THEN jsonb_build_array(a.value)
+            ELSE '[]'::jsonb
+          END
+        ) AS selected(value)
+        WHERE r."surveyId" = ${survey.id}::uuid AND (
+          (q.kind = 'RATING' AND jsonb_typeof(a.value) = 'number'
+            AND selected.value IN ('1', '2', '3', '4', '5'))
+          OR (q.kind IN ('SINGLE', 'MULTIPLE') AND EXISTS (
+            SELECT 1 FROM "SurveyOption" o WHERE o."questionId" = q.id
+              AND o.id::text = selected.value
+          ))
+        )
+      ), samples AS (
+        SELECT "questionId", COUNT(DISTINCT "responseId")::int AS sample
+        FROM selections GROUP BY "questionId"
+        HAVING COUNT(DISTINCT "responseId") >= ${minimum}
+      )
+      SELECT s."questionId", s.value, COUNT(DISTINCT s."responseId")::int AS votes, m.sample
+      FROM selections s JOIN samples m USING ("questionId")
+      GROUP BY s."questionId", s.value, m.sample
+    `);
+    const distributions = new Map<
+      string,
+      { sample: number; votes: Map<string, number> }
+    >();
+    for (const row of rows) {
+      const distribution = distributions.get(row.questionId) ?? {
+        sample: row.sample,
+        votes: new Map<string, number>(),
+      };
+      distribution.votes.set(row.value, row.votes);
+      distributions.set(row.questionId, distribution);
+    }
+    return {
+      status: "READY",
+      minimum,
+      questions: survey.questions.map((question) => {
+        const distribution = distributions.get(question.id);
+        return {
+          id: question.id,
+          distribution: distribution
+            ? {
+                sample: distribution.sample,
+                bins: (question.kind === "RATING"
+                  ? ["1", "2", "3", "4", "5"].map((label) => ({
+                      id: label,
+                      label,
+                    }))
+                  : question.options
+                ).map(({ id, label }) => ({
+                  label,
+                  count: distribution.votes.get(id) ?? 0,
+                })),
+              }
+            : null,
+        };
+      }),
+    } as const;
+  }
+  async participantResults(a: Actor, id: string, query: unknown) {
+    allow(a, "EDU_LEAD", "SYSTEM_ADMIN");
+    const p = paging(query);
+    const where = { id: uuid(id), ...surveyScope(a), anonymous: false };
+    await this.db.survey.findFirstOrThrow({ where, select: { id: true } });
+    return this.db.surveyResponse.findMany({
+      where: {
+        surveyId: id,
+        survey: where,
+        student: { name: { contains: p.search, mode: "insensitive" } },
+      },
+      select: {
+        id: true,
+        student: { select: { name: true } },
+        answers: {
+          where: { question: { surveyId: id } },
+          select: { questionId: true, value: true },
         },
       },
       orderBy: [{ student: { name: p.sort } }, { id: "asc" }],

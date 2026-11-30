@@ -645,3 +645,204 @@
     display: block;
   }
 }
+
+.detailBack {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.detailLinks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin-bottom: 20px;
+}
+
+.surveyDetailGrid,
+.themeFields {
+  display: grid;
+  gap: 0 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+}
+
+.surveyFacts {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.surveyFacts dt,
+.themeMeta {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.surveyFacts dd {
+  margin: 2px 0 0;
+}
+
+.responseTotal strong {
+  font-size: 1.6rem;
+}
+
+.responseRate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.responseRate progress {
+  flex: 1;
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.questionList {
+  margin: 0;
+  padding-inline-start: 1.5rem;
+}
+
+.questionList > li {
+  padding: 12px 0 12px 6px;
+}
+
+.questionList > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.questionList p {
+  margin: 4px 0 0;
+}
+
+.analysisControl {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+
+.analysisControl p {
+  margin-top: 0;
+}
+
+.themeList {
+  display: grid;
+  gap: 12px;
+}
+
+.themeCard {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: clamp(12px, 2vw, 18px);
+  overflow-wrap: anywhere;
+}
+
+.themeHeading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.themeHeading h3,
+.themeMeta {
+  margin: 0;
+}
+
+.suggestedAction {
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 12px 0;
+}
+
+.suggestedAction p {
+  margin: 4px 0 0;
+}
+
+.resultAnchor {
+  scroll-margin-top: 70px;
+}
+
+.resultQuestions,
+.participantList {
+  display: grid;
+  gap: 12px;
+}
+
+.resultQuestion,
+.participantList details {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 16px;
+}
+
+.resultQuestion h4,
+.resultQuestion p,
+.distribution,
+.distribution dd {
+  margin: 0;
+}
+
+.resultQuestion p {
+  margin: 4px 0 10px;
+}
+
+.distribution > div,
+.distribution dd {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+}
+
+.distribution > div {
+  grid-template-columns: minmax(0, 2fr) minmax(70px, 3fr);
+  margin: 6px 0;
+}
+
+.distribution dd {
+  grid-template-columns: minmax(0, 1fr) 3ch;
+  text-align: right;
+}
+
+.distribution dt,
+.participantAnswers dd {
+  overflow-wrap: anywhere;
+}
+
+.distribution meter {
+  width: 100%;
+}
+
+.resultDisclosure {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 12px;
+}
+
+.resultDisclosure summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.participantList {
+  list-style-type: none;
+  padding: 0;
+}
+
+.participantAnswers {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 0;
+}
+
+.participantAnswers dt {
+  font-weight: 600;
+}
+
+.participantAnswers dd {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+}

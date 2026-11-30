@@ -5,11 +5,13 @@ import {
   SurveyInput,
   surveySchema,
 } from "@pulse/shared";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Analysis, call, Survey, User } from "../lib/client";
+import { SurveyResults } from "./survey-results";
 import {
   Badge,
   Card,
@@ -424,63 +426,123 @@ function Review({ survey, user, done }: { survey: Survey } & Props) {
   const a = useAction();
   const data = q.data;
   const editable = manage(user) && data?.status === "REVIEW";
+  const pending = data?.status === "QUEUED" || data?.status === "PROCESSING";
+  const failed = data?.status === "FAILED";
+  const waitingForClose =
+    survey.anonymous && !["CLOSED", "ARCHIVED"].includes(survey.status);
+  const remaining = survey.minimum - (survey._count?.responses ?? 0);
+
   return (
-    <Card title="Feedback analysis">
-      {q.isLoading ? (
-        <Load />
-      ) : q.error ? (
-        <Load error={q.error} />
-      ) : !data ? (
-        <Empty>No analysis available.</Empty>
-      ) : (
-        <>
+    <>
+      <Card title={editable ? "Analysis status" : "Analysis summary"}>
+        {data && (
           <div className={s.tags}>
-            <Badge value={data.source} />
             <Badge value={data.status} />
+            <Badge value={data.source} />
           </div>
-          {["PROCESSING", "QUEUED"].includes(data.status) ? (
+        )}
+        {q.isLoading ? (
+          <Load />
+        ) : q.error ? (
+          <Load error={q.error} />
+        ) : pending ? (
+          <>
+            <p>Refresh the status to see when the analysis is ready.</p>
             <button onClick={() => q.refetch()}>
               Refresh processing status
             </button>
-          ) : (
-            <form
-              key={data.id + data.status}
-              onSubmit={(e) => {
-                e.preventDefault();
-                const f = new FormData(e.currentTarget);
-                void a.run(async () => {
-                  await call("analyses/" + data.id, "PUT", {
-                    publish:
-                      (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
-                        "value",
-                      ) === "publish",
-                    summary: f.get("summary"),
-                    themes: data.themes.map((t) => ({
-                      id: t.id,
-                      title: f.get(t.id),
-                      sentiment: f.get(t.id + "-sentiment"),
-                    })),
-                  });
-                  done("Analysis saved");
-                });
-              }}
+          </>
+        ) : failed ? (
+          <Empty>The analysis could not be completed.</Empty>
+        ) : editable ? (
+          <p>Check the summary and themes before publishing your findings.</p>
+        ) : (
+          <p>
+            {data?.summary ||
+              (data
+                ? "No summary is available."
+                : "No analysis is available yet.")}
+          </p>
+        )}
+        {manage(user) && !q.isLoading && !q.error && !pending && (
+          <div className={s.analysisControl}>
+            {(waitingForClose || remaining > 0) && (
+              <p id="analysis-availability">
+                {waitingForClose &&
+                  "This anonymous survey must close before analysis can run."}
+                {waitingForClose && remaining > 0 && " "}
+                {remaining > 0 &&
+                  `Collect ${remaining} more ${remaining === 1 ? "response" : "responses"} to reach the minimum sample of ${survey.minimum}.`}
+              </p>
+            )}
+            <button
+              className={!data ? s.primary : undefined}
+              aria-describedby={
+                waitingForClose || remaining > 0
+                  ? "analysis-availability"
+                  : undefined
+              }
+              disabled={a.busy || waitingForClose || remaining > 0}
+              onClick={() =>
+                a.run(async () => {
+                  await call("surveys/" + survey.id + "/analysis", "POST", {});
+                  done("Analysis queued");
+                })
+              }
             >
-              {editable ? (
-                <label>
-                  Summary
-                  <textarea
-                    name="summary"
-                    defaultValue={data.summary ?? ""}
-                    required
-                  />
-                </label>
-              ) : (
-                <p>{data.summary}</p>
-              )}
+              {failed
+                ? "Retry analysis"
+                : data
+                  ? "Run analysis again"
+                  : "Run analysis"}
+            </button>
+          </div>
+        )}
+      </Card>
+      {data && !q.error && !pending && !failed && (
+        <form
+          key={data.id + data.status}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!editable) return;
+            const f = new FormData(e.currentTarget);
+            const publish =
+              (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
+                "value",
+              ) === "publish";
+            void a.run(async () => {
+              await call("analyses/" + data.id, "PUT", {
+                publish,
+                summary: f.get("summary"),
+                themes: data.themes.map((t) => ({
+                  id: t.id,
+                  title: f.get(t.id),
+                  sentiment: f.get(t.id + "-sentiment"),
+                })),
+              });
+              done("Analysis saved");
+            });
+          }}
+        >
+          {editable && (
+            <Card title="Review summary">
+              <label>
+                Summary
+                <textarea
+                  name="summary"
+                  defaultValue={data.summary ?? ""}
+                  required
+                />
+              </label>
+            </Card>
+          )}
+          <Card title="Feedback themes">
+            {!data.themes.length && <Empty>No themes were identified.</Empty>}
+            <div className={s.themeList}>
               {data.themes.map((t) => (
-                <div className={s.row} key={t.id}>
+                <article className={s.themeCard} key={t.id}>
                   {editable ? (
-                    <>
+                    <div className={s.themeFields}>
                       <label>
                         Theme title
                         <input required name={t.id} defaultValue={t.title} />
@@ -492,20 +554,32 @@ function Review({ survey, user, done }: { survey: Survey } & Props) {
                           defaultValue={t.sentiment}
                         >
                           {["POSITIVE", "NEUTRAL", "NEGATIVE"].map((v) => (
-                            <option key={v}>{v}</option>
+                            <option key={v} value={v}>
+                              {nice(v)}
+                            </option>
                           ))}
                         </select>
                       </label>
-                    </>
+                    </div>
                   ) : (
-                    <h3>{t.title}</h3>
+                    <div className={s.themeHeading}>
+                      <h3>{t.title}</h3>
+                      <Badge value={t.sentiment} />
+                    </div>
                   )}
+                  <p className={s.themeMeta}>
+                    {t.mentions} {t.mentions === 1 ? "mention" : "mentions"}
+                    {t.confidence !== null &&
+                      t.confidence < 0.7 &&
+                      " · Low model confidence"}
+                  </p>
                   <p>{t.description}</p>
-                  <Badge value={t.sentiment} /> · {t.mentions} mentions
-                  {t.confidence !== null && t.confidence < 0.7
-                    ? " · Low model confidence"
-                    : ""}
-                  <p>{t.suggestedAction}</p>
+                  {t.suggestedAction && (
+                    <div className={s.suggestedAction}>
+                      <strong>Suggested action</strong>
+                      <p>{t.suggestedAction}</p>
+                    </div>
+                  )}
                   {data.status === "PUBLISHED" && user.role !== "LECTURER" && (
                     <Link
                       href={
@@ -515,50 +589,24 @@ function Review({ survey, user, done }: { survey: Survey } & Props) {
                       Create issue from theme
                     </Link>
                   )}
-                </div>
+                </article>
               ))}
-              {editable && (
-                <div className={s.actions}>
-                  <button value="save">Save review</button>
-                  <button
-                    className={s.primary}
-                    value="publish"
-                    disabled={a.busy}
-                  >
-                    Publish analysis
-                  </button>
-                </div>
-              )}
-            </form>
+            </div>
+          </Card>
+          {editable && (
+            <div className={s.actions}>
+              <button value="save" disabled={a.busy}>
+                Save review
+              </button>
+              <button className={s.primary} value="publish" disabled={a.busy}>
+                Publish analysis
+              </button>
+            </div>
           )}
-        </>
+        </form>
       )}
-      {manage(user) &&
-        !["QUEUED", "PROCESSING"].includes(data?.status ?? "") && (
-          <button
-            title={
-              survey.anonymous
-                ? "Anonymous results are available after closing and reaching the minimum sample."
-                : undefined
-            }
-            disabled={
-              a.busy ||
-              (survey.anonymous &&
-                !["CLOSED", "ARCHIVED"].includes(survey.status)) ||
-              (survey._count?.responses ?? 0) < survey.minimum
-            }
-            onClick={() =>
-              a.run(async () => {
-                await call("surveys/" + survey.id + "/analysis", "POST", {});
-                done("Analysis queued");
-              })
-            }
-          >
-            Run analysis
-          </button>
-        )}
-      <p role="alert">{a.error}</p>
-    </Card>
+      {a.error && <p role="alert">{a.error}</p>}
+    </>
   );
 }
 function Invitations({ id }: { id: string }) {
@@ -651,25 +699,56 @@ function Detail({
         }}
       />
     );
+  const student = user.role === "STUDENT";
+  const analysis = view === "analysis";
+  const counts = survey._count;
+  const rate = counts?.invitations
+    ? Math.round((counts.responses / counts.invitations) * 100)
+    : 0;
   return (
     <>
+      {!student && (
+        <Link
+          className={s.detailBack}
+          href={analysis ? "/analysis" : "/surveys"}
+        >
+          <ArrowLeft size={16} aria-hidden="true" />
+          {analysis ? "Back to AI analysis" : "Back to surveys"}
+        </Link>
+      )}
       <div className={s.heading}>
         <div>
           <h1>{survey.title}</h1>
           <p>{survey.description}</p>
         </div>
-        <Badge value={survey.status} />
+        {!analysis && <Badge value={survey.status} />}
       </div>
-      <div className={s.actions}>
-        <small>
-          {survey.anonymous ? "Anonymous" : "Identified"} ·{" "}
-          {when(survey.startAt)} – {when(survey.endAt)}
-        </small>
-      </div>
-      {user.role === "STUDENT" ? (
+      {student && (
+        <div className={s.actions}>
+          <small>
+            {survey.anonymous ? "Anonymous" : "Identified"} ·{" "}
+            {when(survey.startAt)} – {when(survey.endAt)}
+          </small>
+        </div>
+      )}
+      {student ? (
         <StudentForm survey={survey} done={done} />
+      ) : analysis ? (
+        <>
+          <div className={s.detailLinks}>
+            <Link href={"/surveys/" + id}>Survey details</Link>
+          </div>
+          <Review survey={survey} user={user} done={done} />
+        </>
       ) : (
         <>
+          <div className={s.detailLinks}>
+            <Link className={s.actionLink} href={"/analysis/" + id}>
+              Open AI analysis
+            </Link>
+            <a href="#survey-results">Results</a>
+            <Link href={"/overview?survey=" + id}>Survey report</Link>
+          </div>
           {manage(user) && (
             <div className={s.actions}>
               {survey.status === "DRAFT" && (
@@ -701,28 +780,81 @@ function Detail({
               )}
             </div>
           )}
-          {view !== "analysis" && (
+          <div className={s.surveyDetailGrid}>
             <Card title="Participation">
-              <p>
-                {survey._count?.responses} of {survey._count?.invitations}{" "}
-                invited students responded. Minimum sample size is{" "}
-                {survey.minimum}.
-              </p>
-              <ol>
-                {survey.questions.map((q) => (
-                  <li key={q.id}>
-                    {q.prompt} · {nice(q.kind)}
-                  </li>
-                ))}
-              </ol>
-              <Link href={"/overview?survey=" + id}>Survey report</Link>
+              {counts ? (
+                <>
+                  <p className={s.responseTotal}>
+                    <strong>{counts.responses}</strong> of {counts.invitations}{" "}
+                    invited students responded
+                  </p>
+                  {counts.invitations > 0 && (
+                    <div className={s.responseRate}>
+                      <progress
+                        aria-label="Survey response rate"
+                        value={rate}
+                        max={100}
+                      />
+                      <span>{rate}%</span>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <Empty>Participation data is unavailable.</Empty>
+              )}
+              <p>Minimum sample for analysis: {survey.minimum} responses</p>
             </Card>
-          )}
+            <Card title="Survey details">
+              <dl className={s.surveyFacts}>
+                <div>
+                  <dt>Response privacy</dt>
+                  <dd>{survey.anonymous ? "Anonymous" : "Identified"}</dd>
+                </div>
+                <div>
+                  <dt>Opens</dt>
+                  <dd>
+                    <time dateTime={survey.startAt}>
+                      {when(survey.startAt)}
+                    </time>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Closes</dt>
+                  <dd>
+                    <time dateTime={survey.endAt}>{when(survey.endAt)}</time>
+                  </dd>
+                </div>
+              </dl>
+            </Card>
+          </div>
+          <SurveyResults survey={survey} showParticipants={manage(user)} />
           {view === "surveys" &&
             manage(user) &&
             !survey.anonymous &&
-            !!survey._count?.invitations && <Invitations id={id} />}
-          <Review survey={survey} user={user} done={done} />
+            !!counts?.invitations && <Invitations id={id} />}
+          <Card title={`Questions (${survey.questions.length})`}>
+            {survey.questions.length ? (
+              <ol className={s.questionList}>
+                {survey.questions.map((q) => (
+                  <li key={q.id}>
+                    <strong>{q.prompt}</strong>
+                    <p>
+                      {nice(q.kind)} · {q.required ? "Required" : "Optional"}
+                    </p>
+                    {q.options.length > 0 && (
+                      <ul>
+                        {q.options.map((option) => (
+                          <li key={option.id}>{option.label}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <Empty>No questions have been added.</Empty>
+            )}
+          </Card>
         </>
       )}
       <p role="alert">{a.error}</p>

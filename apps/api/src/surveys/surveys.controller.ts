@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Param,
   Post,
   Put,
@@ -23,6 +24,20 @@ export class SurveysController {
   @Get(":id")
   detail(@Current() a: Actor, @Param("id") id: string) {
     return this.service.detail(a, id);
+  }
+  @Get(":id/results")
+  @Header("Cache-Control", "private, no-store")
+  results(@Current() a: Actor, @Param("id") id: string) {
+    return this.service.results(a, id);
+  }
+  @Get(":id/results/participants")
+  @Header("Cache-Control", "private, no-store")
+  participants(
+    @Current() a: Actor,
+    @Param("id") id: string,
+    @Query() query: unknown,
+  ) {
+    return this.service.participantResults(a, id, query);
   }
   @Get(":id/invitations")
   invitations(

@@ -182,6 +182,7 @@ export function documentContracts(doc: OpenAPIObject) {
           "lecturers",
           "surveys",
           "surveys/{id}/invitations",
+          "surveys/{id}/results/participants",
           "issues",
           "notifications",
         ].includes(route)

@@ -81,6 +81,14 @@ The Next.js app provides a scalable pulse mark matching the sidebar logo.
 
 The local production build started successfully. Edge loaded the login page, found its generated icon link, and fetched a 200 image/svg+xml response containing the expected logo stroke.
 
+## HTML export for Figma
+
+The export in `apps/web/design/figma` contains 24 standalone HTML screens generated from the web application's rendered components with synthetic data. Its index lists the desktop and mobile viewport widths.
+
+### Verification
+
+The shared TypeScript and Next.js production builds passed. Chromium opened all 24 exports without HTTP requests. At the capture viewport sizes, six screenshots matched exactly. The remaining screenshots had the same dimensions as the application, with pixel differences bounded by 0.39% per screen. All local HTML links and ZIP integrity checks passed. Figma import was not run.
+
 ## PostgreSQL application architecture
 
 NestJS feature modules own their controllers and services. The database and authentication modules provide shared dependencies through Nest DI. Controllers handle HTTP inputs and responses while services own database access and business rules. Survey and issue access scopes are shared with reporting, and the analysis worker uses the analysis module. The API retains its routes and OpenAPI operation IDs.
@@ -111,3 +119,79 @@ Overview combines summary metrics, charts, and collapsible sections for rating c
 ### Local preview verification
 
 Both PostgreSQL migrations and the demo seed completed in a temporary local database. Next.js and NestJS listened on loopback ports 3100 and 4100, and the health endpoint and Overview returned HTTP 200. An authenticated Chromium check against this stack confirmed that Overview rendered the comparison section and enabled CSV export. The Overview URL was opened in the system browser.
+
+## Figma export for Unified Overview
+
+The HTML index links to 23 standalone screens generated with synthetic data. Overview includes desktop, dark, mobile and open mobile menu states, plus desktop variants with expanded filters or expanded report sections. The separate Trends and Reports snapshots were removed, and the survey report link opens the Overview snapshot.
+
+### Verification
+
+The production Next.js build exited 0 with an ESLint plugin warning. Chromium opened all 23 screen files without HTTP requests or horizontal overflow at their listed widths. All indexed screens and relative screen links resolved. Six screenshots matched the application exactly, and the largest pixel difference was 0.055%. Figma import was not run.
+
+## Survey and AI analysis details
+
+Survey details show participation and response rate alongside privacy and dates. Questions have their own section with response types and required markers. The two pages link directly to each other. AI analysis separates the summary from feedback themes and highlights the suggested action for each theme. Managers see the reason when the survey cannot be analyzed yet, and the HTML export includes the updated pages.
+
+### Verification
+
+The production Next.js build, workspace ESLint, formatting checks and `git diff --check` passed. Chromium verified both layouts at 390 px without horizontal overflow, exercised eligibility, review and publication with synthetic API responses, and opened both exports offline. All 23 indexed export links resolved. The isolated Compose acceptance run passed all seven Playwright scenarios in 26 seconds and removed its test resources.
+
+## Standalone UI Sketch
+
+The standalone `apps/web/design/ui-sketch.html` file embeds all 23 sample screens. The screen picker and sidebar work offline, and links inside previews open the corresponding screens within the sketch.
+
+### Verification
+
+Chromium opened all 23 embedded screens with zero HTTP requests or page errors. Preview links, browser history, and the open mobile menu state worked at a 390 px browser viewport. `git diff --check` passed.
+
+## Wireframe document layout
+
+The standalone UI Sketch follows the supplied wireframe reference with a scrolling document, role flows, section navigation, grayscale frames, route labels and numbered notes for all 23 current screens.
+
+### Verification
+
+Chromium verified all 23 embedded frames, notes, direct screen links, navigation from Survey detail to AI analysis detail, and the 390 px document layout with no HTTP requests or page errors. `git diff --check` passed.
+
+## Paired desktop and mobile wireframes
+
+Each of the 23 screen entries in the standalone UI Sketch includes a desktop and mobile frame. Numbered markers sit on the corresponding UI elements, with explanations underneath the pair. The frames stack on narrow document viewports.
+
+### Verification
+
+Chromium opened all 46 frames offline, checked the 1440 px and 390 px frame viewports, confirmed that every note has the matching numbered marker in both frames, and verified the desktop pair alignment and mobile document layout. Embedded navigation passed with no HTTP requests or page errors. `git diff --check` passed.
+
+## UI Sketch mobile duplicates
+
+Sign in and Overview each use their mobile snapshot only within the paired entry. Overview with the open mobile menu remains a separate state.
+
+### Verification
+
+Chromium opened all 21 pairs and 42 frames offline, checked the matching callouts and verified that the open mobile menu still renders. `git diff --check` passed.
+
+## UI Sketch page navigation
+
+The standalone sketch shows one page at a time with a grouped sidebar and a screen picker. Screen pages retain their paired layouts, callouts and notes. The role flows are available as their own page.
+
+### Verification
+
+Chromium verified all 21 screen pages and 42 frames, direct links, browser Back, sidebar and picker navigation, and the open mobile menu at a 390 px document viewport. No HTTP requests or page errors occurred. `git diff --check` passed.
+
+## UI Sketch light screens
+
+The standalone sketch omits the separate Overview dark page.
+
+### Verification
+
+Chromium verified all 20 remaining paired screen pages and 40 offline frames. `git diff --check` passed.
+
+## Survey Results
+
+Survey details opens per-question distributions for ratings and single or multiple choice questions. The minimum applies to each question, and anonymous surveys release distributions after closing. The participant view loads paginated identified submissions for system administrators and education leads. The API authorizes survey scope before aggregating and keeps raw answers out of distribution responses. The standalone UI Sketch shows both identified and anonymous results in desktop and mobile frames.
+
+### Verification
+
+The production Next.js build, ESLint, formatting and `git diff --check` passed. The first isolated acceptance run passed the anonymous distribution test and exposed an ambiguous participant selector in the named journey. After scoping that selector to Results, all seven Compose Playwright scenarios passed in 25.2 seconds. They cover rating and choice counts, suppression for insufficient samples, anonymous identity separation, and denial of participant results and out-of-scope surveys. Chromium verified all 21 offline UI Sketch pages and 42 frames, including the Results jump link and both privacy states.
+
+## Pre-push verification
+
+The Figma HTML export now shows Survey Results in the survey-detail screen. Workspace build, typecheck and lint passed, as did all nine Node tests. The isolated Compose acceptance run passed all seven Playwright scenarios in 24.8 seconds and cleaned up its temporary resources. Chromium opened all 23 Figma export screens and all 21 paired UI Sketch pages offline. Both unstaged and staged whitespace checks passed.
